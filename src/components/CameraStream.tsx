@@ -2,11 +2,13 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { FilesetResolver, HandLandmarker } from '@mediapipe/tasks-vision';
 import { HandDetectionResult, BackdropMode, HandLandmark } from '../types/airdraw';
 import { processHandLandmarks } from '../utils/gestureRecognition';
+import { mapLandmarkToScreen } from '../utils/coordinateMapping';
 import { TrackingSettings } from '../utils/sensitivityConfig';
 import { Camera, CameraOff, Sparkles, RefreshCw, AlertCircle, MousePointer } from 'lucide-react';
 
 interface CameraStreamProps {
-  onHandDetected: (result: HandDetectionResult | null) => void;
+  onHandFrame?: (result: HandDetectionResult | null) => void;
+  onHandDetected?: (result: HandDetectionResult | null) => void;
   backdropMode: BackdropMode;
   showSkeleton: boolean;
   mirror: boolean;
@@ -32,6 +34,7 @@ const HAND_CONNECTIONS = [
 ];
 
 export const CameraStream: React.FC<CameraStreamProps> = ({
+  onHandFrame,
   onHandDetected,
   backdropMode,
   showSkeleton,
@@ -46,6 +49,11 @@ export const CameraStream: React.FC<CameraStreamProps> = ({
   const animFrameRef = useRef<number | null>(null);
   const trackingSettingsRef = useRef<TrackingSettings | undefined>(trackingSettings);
   trackingSettingsRef.current = trackingSettings;
+
+  const onHandFrameRef = useRef(onHandFrame);
+  onHandFrameRef.current = onHandFrame;
+  const onHandDetectedRef = useRef(onHandDetected);
+  onHandDetectedRef.current = onHandDetected;
 
   const [isLoading, setIsLoading] = useState(true);
   const [cameraError, setCameraError] = useState<string | null>(null);
@@ -184,9 +192,12 @@ export const CameraStream: React.FC<CameraStreamProps> = ({
           videoRef.current.videoWidth > 0
         ) {
           const video = videoRef.current;
-          if (canvas.width !== video.videoWidth || canvas.height !== video.videoHeight) {
-            canvas.width = video.videoWidth;
-            canvas.height = video.videoHeight;
+          const screenW = window.innerWidth;
+          const screenH = window.innerHeight;
+
+          if (canvas.width !== screenW || canvas.height !== screenH) {
+            canvas.width = screenW;
+            canvas.height = screenH;
           }
 
           const detection = landmarkerRef.current.detectForVideo(video, now);
@@ -195,19 +206,33 @@ export const CameraStream: React.FC<CameraStreamProps> = ({
             const rawLandmarks = detection.landmarks[0] as HandLandmark[];
             const processed = processHandLandmarks(
               rawLandmarks,
-              canvas.width,
-              canvas.height,
+              screenW,
+              screenH,
               mirror,
-              trackingSettingsRef.current
+              trackingSettingsRef.current,
+              video.videoWidth,
+              video.videoHeight
             );
 
-            onHandDetected(processed);
+            if (onHandFrameRef.current) onHandFrameRef.current(processed);
+            if (onHandDetectedRef.current) onHandDetectedRef.current(processed);
 
             if (showSkeleton) {
-              drawHologramSkeleton(ctx, rawLandmarks, canvas.width, canvas.height, mirror, processed.gesture);
+              drawHologramSkeleton(
+                ctx,
+                rawLandmarks,
+                screenW,
+                screenH,
+                video.videoWidth,
+                video.videoHeight,
+                mirror,
+                processed.gesture,
+                processed.isPenDown
+              );
             }
           } else {
-            onHandDetected(null);
+            if (onHandFrameRef.current) onHandFrameRef.current(null);
+            if (onHandDetectedRef.current) onHandDetectedRef.current(null);
           }
         }
       }
@@ -222,31 +247,43 @@ export const CameraStream: React.FC<CameraStreamProps> = ({
         cancelAnimationFrame(animFrameRef.current);
       }
     };
-  }, [isSimulated, mirror, showSkeleton, onHandDetected]);
+  }, [isSimulated, mirror, showSkeleton]);
 
-  // Holographic Cyberpunk Hand Skeleton Renderer
+  // Holographic Cyberpunk Hand Skeleton Renderer aligned 1:1 to screen
   const drawHologramSkeleton = (
     ctx: CanvasRenderingContext2D,
     landmarks: HandLandmark[],
-    width: number,
-    height: number,
+    screenWidth: number,
+    screenHeight: number,
+    videoWidth: number,
+    videoHeight: number,
     isMirrored: boolean,
-    gesture: string
+    gesture: string,
+    isPenDown?: boolean
   ) => {
     ctx.save();
 
     // Pick glowing color based on gesture state
     let glowColor = '#00F0FF'; // Cyber cyan default
-    if (gesture === 'DRAW') glowColor = '#39FF14'; // Neon Green
+    if (gesture === 'DRAW') {
+      glowColor = isPenDown !== false ? '#39FF14' : '#38BDF8'; // Neon Green when inking, Sky Blue when pen is lifted
+    }
     if (gesture === 'PINCH') glowColor = '#FFE600'; // Solar Yellow
     if (gesture === 'FIST_ERASE') glowColor = '#FF0055'; // Neon Pink / Red
     if (gesture === 'SELECT') glowColor = '#B026FF'; // Electric Purple
 
-    // Transform points
-    const pts = landmarks.map((lm) => ({
-      x: (isMirrored ? 1 - lm.x : lm.x) * width,
-      y: lm.y * height,
-    }));
+    // Transform points using exact CSS object-cover mapping
+    const pts = landmarks.map((lm) =>
+      mapLandmarkToScreen({
+        normX: lm.x,
+        normY: lm.y,
+        containerWidth: screenWidth,
+        containerHeight: screenHeight,
+        videoWidth,
+        videoHeight,
+        mirror: isMirrored,
+      })
+    );
 
     // Draw cyber connections
     ctx.lineWidth = 2.5;
@@ -273,7 +310,7 @@ export const CameraStream: React.FC<CameraStreamProps> = ({
 
       ctx.beginPath();
       ctx.arc(p.x, p.y, isIndexTip ? 7 : isTip ? 5 : 3.5, 0, Math.PI * 2);
-      ctx.fillStyle = isIndexTip ? '#FFFFFF' : glowColor;
+      ctx.fillStyle = isIndexTip ? (isPenDown !== false ? '#FFFFFF' : '#38BDF8') : glowColor;
       ctx.shadowBlur = isIndexTip ? 20 : 8;
       ctx.fill();
 
@@ -281,9 +318,13 @@ export const CameraStream: React.FC<CameraStreamProps> = ({
       if (isIndexTip) {
         ctx.beginPath();
         ctx.arc(p.x, p.y, 14, 0, Math.PI * 2);
-        ctx.strokeStyle = '#FFFFFF';
+        ctx.strokeStyle = isPenDown !== false ? '#FFFFFF' : '#38BDF8';
         ctx.lineWidth = 1.5;
+        if (isPenDown === false) {
+          ctx.setLineDash([4, 4]);
+        }
         ctx.stroke();
+        ctx.setLineDash([]);
       }
     }
 
@@ -331,7 +372,7 @@ export const CameraStream: React.FC<CameraStreamProps> = ({
       {/* Hologram Skeleton Overlay Canvas */}
       <canvas
         ref={skeletonCanvasRef}
-        className="absolute inset-0 w-full h-full object-cover pointer-events-none z-10"
+        className="absolute inset-0 w-full h-full pointer-events-none z-10"
       />
 
       {/* Loading Indicator */}

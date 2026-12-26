@@ -14,6 +14,7 @@ import {
   BackdropMode, 
   Stroke, 
   HandDetectionResult,
+  HandGesture,
   DrawingLayer
 } from './types/airdraw';
 import {
@@ -54,10 +55,25 @@ export default function App() {
 
   // Sleep Mode / Pause State
   const [isPaused, setIsPaused] = useState<boolean>(false);
+  const isPausedRef = useRef<boolean>(false);
+  isPausedRef.current = isPaused;
   const lastSleepToggleTimeRef = useRef<number>(0);
 
-  // Tracking state from camera
-  const [handDetection, setHandDetection] = useState<HandDetectionResult | null>(null);
+  // High-frequency tracking state in ref (zero React re-render overhead while drawing)
+  const handTrackingRef = useRef<HandDetectionResult | null>(null);
+
+  // Discrete HUD Telemetry state (only updates on gesture/pose changes, ~0-1 renders per sec)
+  const [hudTelemetry, setHudTelemetry] = useState<{
+    gesture: HandGesture;
+    fingersExtended: { thumb: boolean; index: boolean; middle: boolean; ring: boolean; pinky: boolean };
+    isPenDown: boolean;
+    rawZ?: number;
+  }>({
+    gesture: 'NONE',
+    fingersExtended: { thumb: false, index: false, middle: false, ring: false, pinky: false },
+    isPenDown: false,
+  });
+  const lastTelemetryRef = useRef(hudTelemetry);
 
   // Modals, Settings & Audio
   const [isAIModalOpen, setIsAIModalOpen] = useState<boolean>(false);
@@ -66,26 +82,61 @@ export default function App() {
   const [isMuted, setIsMuted] = useState<boolean>(false);
   const [trackingSettings, setTrackingSettings] = useState<TrackingSettings>(() => DEFAULT_TRACKING_SETTINGS);
 
-  // Auto-sleep on OPEN_PALM, Wake on THUMBS_UP or DRAW
-  useEffect(() => {
-    if (!handDetection) return;
-    const now = Date.now();
-    if (now - lastSleepToggleTimeRef.current < 800) return;
+  // Frame handler called directly by CameraStream (60fps) with zero React render-loop overhead
+  const handleHandFrame = useCallback((result: HandDetectionResult | null) => {
+    handTrackingRef.current = result;
 
-    if (!isPaused && handDetection.gesture === 'OPEN_PALM') {
-      setIsPaused(true);
-      lastSleepToggleTimeRef.current = now;
-      sound.playClear();
-    } else if (isPaused && (handDetection.gesture === 'THUMBS_UP' || handDetection.gesture === 'DRAW')) {
-      setIsPaused(false);
-      lastSleepToggleTimeRef.current = now;
-      sound.playShapeSnap();
+    if (result) {
+      const now = Date.now();
+      if (now - lastSleepToggleTimeRef.current >= 800) {
+        if (!isPausedRef.current && result.gesture === 'OPEN_PALM') {
+          setIsPaused(true);
+          isPausedRef.current = true;
+          lastSleepToggleTimeRef.current = now;
+          sound.playClear();
+        } else if (isPausedRef.current && (result.gesture === 'THUMBS_UP' || result.gesture === 'DRAW')) {
+          setIsPaused(false);
+          isPausedRef.current = false;
+          lastSleepToggleTimeRef.current = now;
+          sound.playShapeSnap();
+        }
+      }
     }
-  }, [handDetection, isPaused]);
+
+    // Only trigger React state update if HUD telemetry actually changed
+    const newGesture = result ? result.gesture : 'NONE';
+    const newPenDown = result ? (result.isPenDown !== false) : false;
+    const newFingers = result
+      ? result.fingersExtended
+      : { thumb: false, index: false, middle: false, ring: false, pinky: false };
+    const prev = lastTelemetryRef.current;
+
+    const changed =
+      newGesture !== prev.gesture ||
+      newPenDown !== prev.isPenDown ||
+      newFingers.index !== prev.fingersExtended.index ||
+      newFingers.middle !== prev.fingersExtended.middle ||
+      newFingers.thumb !== prev.fingersExtended.thumb ||
+      newFingers.ring !== prev.fingersExtended.ring ||
+      newFingers.pinky !== prev.fingersExtended.pinky;
+
+    if (changed) {
+      const updated = {
+        gesture: newGesture,
+        fingersExtended: newFingers,
+        isPenDown: newPenDown,
+        rawZ: result?.rawZ,
+      };
+      lastTelemetryRef.current = updated;
+      setHudTelemetry(updated);
+    }
+  }, []);
 
   const handleTogglePause = useCallback(() => {
     setIsPaused((prev) => {
       const next = !prev;
+      isPausedRef.current = next;
+      lastSleepToggleTimeRef.current = Date.now();
       if (next) sound.playClear();
       else sound.playShapeSnap();
       return next;
@@ -258,11 +309,22 @@ export default function App() {
     link.click();
   }, [getCanvasSnapshot]);
 
+  const hudHandDetection: HandDetectionResult = {
+    landmarks: [],
+    gesture: hudTelemetry.gesture,
+    cursorPos: { x: 0, y: 0 },
+    isPinching: false,
+    pinchDistance: 1,
+    fingersExtended: hudTelemetry.fingersExtended,
+    isPenDown: hudTelemetry.isPenDown,
+    rawZ: hudTelemetry.rawZ,
+  };
+
   return (
     <div className="relative w-screen h-screen overflow-hidden bg-black font-sans select-none">
       {/* 1. WEBCAM STREAM & AR SKELETON LAYER */}
       <CameraStream
-        onHandDetected={setHandDetection}
+        onHandFrame={handleHandFrame}
         backdropMode={backdropMode}
         showSkeleton={showSkeleton}
         mirror={mirror}
@@ -273,7 +335,7 @@ export default function App() {
 
       {/* 2. REAL-TIME AIR DRAWING CANVAS */}
       <AirCanvas
-        handDetection={handDetection}
+        handTrackingRef={handTrackingRef}
         brushType={brushType}
         brushColor={brushColor}
         brushSize={brushSize}
@@ -294,7 +356,7 @@ export default function App() {
 
       {/* 3. SCI-FI HUD TELEMETRY OVERLAY */}
       <HUDOverlay
-        handDetection={handDetection}
+        handDetection={hudHandDetection}
         toolMode={toolMode}
         strokeCount={strokes.length}
         isMuted={isMuted}
@@ -353,6 +415,8 @@ export default function App() {
         onToggleLayers={() => setIsLayerPanelOpen(!isLayerPanelOpen)}
         isLayerPanelOpen={isLayerPanelOpen}
         layerCount={layers.length}
+        trackingSettings={trackingSettings}
+        onUpdateTrackingSettings={setTrackingSettings}
       />
 
       {/* 6. GEMINI AI VISION STUDIO MODAL */}
@@ -374,7 +438,7 @@ export default function App() {
         onClose={() => setIsSettingsOpen(false)}
         settings={trackingSettings}
         onUpdateSettings={setTrackingSettings}
-        handDetection={handDetection}
+        handDetection={handTrackingRef.current || hudHandDetection}
       />
     </div>
   );

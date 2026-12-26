@@ -104,10 +104,44 @@ async function startServer() {
     });
     app.use(vite.middlewares);
   } else {
-    app.use(express.static(path.resolve(__dirname, '../dist')));
-    app.get('*', (req, res) => {
-      res.sendFile(path.resolve(__dirname, 'dist', 'index.html'));
-    });
+    const fs = await import('fs');
+    const { execSync } = await import('child_process');
+    const distPath = path.resolve(__dirname, 'dist');
+    const distIndexPath = path.resolve(distPath, 'index.html');
+
+    // Self-healing check: if dist/index.html is missing (e.g. Render default build didn't run npm run build)
+    if (!fs.existsSync(distIndexPath)) {
+      console.warn('⚠️ [AuraDraw XR] dist/index.html not found! Automatically running vite build...');
+      try {
+        execSync('npx vite build', { stdio: 'inherit' });
+        console.log('✅ [AuraDraw XR] Build succeeded!');
+      } catch (buildErr) {
+        console.error('❌ [AuraDraw XR] Automatic vite build failed:', buildErr);
+      }
+    }
+
+    if (fs.existsSync(distIndexPath)) {
+      app.use(express.static(distPath));
+      app.get('*', (req, res) => {
+        res.sendFile(distIndexPath);
+      });
+    } else {
+      // Fallback emergency page instead of unhandled ENOENT crash
+      app.get('*', (req, res) => {
+        res.status(503).send(`
+          <!DOCTYPE html>
+          <html>
+            <head><title>AuraDraw XR - Initializing Build</title></head>
+            <body style="background:#0a0d14;color:#00F0FF;font-family:monospace;display:flex;flex-direction:column;align-items:center;justify-content:center;height:100vh;margin:0;text-align:center;">
+              <h1 style="color:#FFF;">AuraDraw XR</h1>
+              <p>Application frontend is compiling. Please configure your Render Build Command to:</p>
+              <pre style="background:#1e293b;padding:12px;border-radius:8px;color:#38bdf8;">npm run build</pre>
+              <p>Please refresh in a few moments.</p>
+            </body>
+          </html>
+        `);
+      });
+    }
   }
 
   app.listen(PORT, '0.0.0.0', () => {

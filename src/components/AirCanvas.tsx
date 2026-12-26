@@ -8,7 +8,8 @@ import { sound } from '../utils/audioFeedback';
 import { TrackingSettings, calculateSmoothingAlpha } from '../utils/sensitivityConfig';
 
 interface AirCanvasProps {
-  handDetection: HandDetectionResult | null;
+  handTrackingRef?: React.RefObject<HandDetectionResult | null>;
+  handDetection?: HandDetectionResult | null;
   brushType: BrushType;
   brushColor: string;
   brushSize: number;
@@ -40,6 +41,7 @@ interface Particle {
 }
 
 export const AirCanvas: React.FC<AirCanvasProps> = ({
+  handTrackingRef,
   handDetection,
   brushType,
   brushColor,
@@ -61,7 +63,7 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const particleCanvasRef = useRef<HTMLCanvasElement | null>(null);
 
-  // Sync state into refs to avoid closure and dependency cycle issues
+  // Sync state and props into refs for zero-overhead access inside the 60fps render loop
   const strokesRef = useRef<Stroke[]>(strokes);
   strokesRef.current = strokes;
 
@@ -73,6 +75,27 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
 
   const isPausedRef = useRef<boolean>(isPaused);
   isPausedRef.current = isPaused;
+
+  const brushTypeRef = useRef<BrushType>(brushType);
+  brushTypeRef.current = brushType;
+
+  const brushColorRef = useRef<string>(brushColor);
+  brushColorRef.current = brushColor;
+
+  const brushSizeRef = useRef<number>(brushSize);
+  brushSizeRef.current = brushSize;
+
+  const toolModeRef = useRef<ToolMode>(toolMode);
+  toolModeRef.current = toolMode;
+
+  const autoSnapShapesRef = useRef<boolean>(autoSnapShapes);
+  autoSnapShapesRef.current = autoSnapShapes;
+
+  const trackingSettingsRef = useRef<TrackingSettings | undefined>(trackingSettings);
+  trackingSettingsRef.current = trackingSettings;
+
+  const handDetectionPropRef = useRef<HandDetectionResult | null | undefined>(handDetection);
+  handDetectionPropRef.current = handDetection;
 
   // Active drawing stroke
   const currentStrokeRef = useRef<Point[]>([]);
@@ -211,7 +234,7 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
       let isShape = false;
       let shapeType: 'circle' | 'rectangle' | 'triangle' | 'star' | 'arrow' | undefined = undefined;
 
-      if (autoSnapShapes) {
+      if (autoSnapShapesRef.current) {
         const candidate = recognizeShape(pts);
         if (candidate) {
           finalPoints = candidate.points;
@@ -225,9 +248,9 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
         id: `stroke-${Date.now()}-${Math.random().toString(36).substring(2, 6)}`,
         layerId: activeLayerIdRef.current,
         points: finalPoints,
-        color: brushColor,
-        size: brushSize,
-        brushType,
+        color: brushColorRef.current,
+        size: brushSizeRef.current,
+        brushType: brushTypeRef.current,
         isShape,
         shapeType,
         timestamp: Date.now(),
@@ -237,21 +260,23 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
     }
 
     currentStrokeRef.current = [];
-  }, [autoSnapShapes, brushColor, brushSize, brushType, setStrokes]);
+  }, [setStrokes]);
 
-  // Process Hand Detection Gestures and Drawing Updates
-  useEffect(() => {
-    if (!handDetection) {
+  // High-performance gesture & tracking processor running at 60fps inside RAF loop (zero React re-render overhead)
+  const processTrackingInput = (tracking: HandDetectionResult | null) => {
+    if (!tracking) {
       if (isDrawingActiveRef.current) {
         finishActiveStroke();
       }
       isErasingActiveRef.current = false;
-      smoothedCursorRef.current = null;
+      if (!isMouseDownRef.current) {
+        smoothedCursorRef.current = null;
+      }
       sound.updateDrawingHum(false);
       return;
     }
 
-    const { gesture, cursorPos } = handDetection;
+    const { gesture, cursorPos } = tracking;
     const now = performance.now();
 
     const rawPoint: Point = {
@@ -261,8 +286,17 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
       pressure: 1.0,
     };
 
-    const alpha = calculateSmoothingAlpha(trackingSettings?.smoothing ?? 0.75);
-    const smoothed = smoothPointExponential(smoothedCursorRef.current, rawPoint, alpha);
+    // Velocity-adaptive smoothing:
+    // When moving quickly (speed > 1.0 px/ms), increase alpha to 0.96 so marker locks directly onto fingertip with zero lag.
+    // When moving slowly or holding still, keep smoothing to eliminate hand tremors.
+    const baseAlpha = calculateSmoothingAlpha(trackingSettingsRef.current?.smoothing ?? 0.65);
+    const lastPt = smoothedCursorRef.current;
+    const dt = lastPt ? Math.max(1, now - (lastPt.timestamp || now)) : 16;
+    const dist = lastPt ? Math.hypot(rawPoint.x - lastPt.x, rawPoint.y - lastPt.y) : 0;
+    const speed = dist / dt; // px per millisecond
+    const dynamicAlpha = Math.min(0.96, baseAlpha + Math.min(0.42, speed * 0.18));
+
+    const smoothed = smoothPointExponential(smoothedCursorRef.current, rawPoint, dynamicAlpha);
     smoothedCursorRef.current = smoothed;
 
     // IF SYSTEM IS IN SLEEP MODE / PAUSED -> DO NOT DRAW OR ERASE ANYTHING!
@@ -283,7 +317,7 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
     }
 
     // CHECK FOR ERASER GESTURE (FIST) OR ERASER TOOL
-    if (gesture === 'FIST_ERASE' || toolMode === 'eraser') {
+    if (gesture === 'FIST_ERASE' || toolModeRef.current === 'eraser') {
       if (isDrawingActiveRef.current) {
         finishActiveStroke();
       }
@@ -291,8 +325,7 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
         pushUndoState();
         isErasingActiveRef.current = true;
       }
-      // Enhanced eraser cuts through lines in the middle
-      performErase(smoothed.x, smoothed.y, brushSize * 2.5);
+      performErase(smoothed.x, smoothed.y, brushSizeRef.current * 2.5);
       sound.updateDrawingHum(false);
       return;
     } else {
@@ -300,7 +333,7 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
     }
 
     // CHECK FOR HOVER / SELECT / PAUSE
-    if (gesture === 'SELECT' || gesture === 'OPEN_PALM' || toolMode === 'select') {
+    if (gesture === 'SELECT' || gesture === 'OPEN_PALM' || toolModeRef.current === 'select') {
       if (isDrawingActiveRef.current) {
         finishActiveStroke();
       }
@@ -309,8 +342,8 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
     }
 
     // CHECK FOR DRAWING (Only DRAW gesture when pen is down)
-    const isPenDown = handDetection.isPenDown !== false;
-    const shouldDraw = gesture === 'DRAW' && toolMode === 'draw' && isPenDown;
+    const isPenDown = tracking.isPenDown !== false;
+    const shouldDraw = gesture === 'DRAW' && toolModeRef.current === 'draw' && isPenDown;
 
     if (shouldDraw) {
       const activeLayer = layersRef.current.find((l) => l.id === activeLayerIdRef.current);
@@ -328,16 +361,25 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
         currentStrokeRef.current = [smoothed];
       } else {
         const prevPoints = currentStrokeRef.current;
-        const lastPt = prevPoints[prevPoints.length - 1];
-        const dx = smoothed.x - lastPt.x;
-        const dy = smoothed.y - lastPt.y;
-        const minDist = trackingSettings?.minMoveDistance ?? 3;
-        if (dx * dx + dy * dy >= minDist * minDist) {
-          currentStrokeRef.current.push(smoothed);
-          spawnBrushParticles(smoothed, brushType, brushColor);
+        const lastStrokePt = prevPoints[prevPoints.length - 1];
+        const dx = smoothed.x - lastStrokePt.x;
+        const dy = smoothed.y - lastStrokePt.y;
+        const strokeDist = Math.hypot(dx, dy);
+        const minDist = trackingSettingsRef.current?.minMoveDistance ?? 2.5;
 
-          const speed = calculateStrokeVelocity(lastPt, smoothed);
-          sound.updateDrawingHum(true, speed);
+        if (strokeDist >= minDist) {
+          // If user whips/slides hand across screen to write on the next line (>110px or speed > 2.2 px/ms),
+          // automatically cut off the previous stroke and start a fresh one so no horizontal connecting slash appears!
+          if (strokeDist > 110 || speed > 2.2) {
+            finishActiveStroke();
+            pushUndoState();
+            isDrawingActiveRef.current = true;
+            currentStrokeRef.current = [smoothed];
+          } else {
+            currentStrokeRef.current.push(smoothed);
+            spawnBrushParticles(smoothed, brushTypeRef.current, brushColorRef.current);
+            sound.updateDrawingHum(true, speed);
+          }
         }
       }
     } else {
@@ -346,36 +388,42 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
       }
       sound.updateDrawingHum(false);
     }
-  }, [
-    handDetection,
-    toolMode,
-    brushSize,
-    brushColor,
-    brushType,
-    finishActiveStroke,
-    performErase,
-    pushUndoState,
-  ]);
+  };
 
-  // Main Canvas Render Loop
+  // Main Canvas Render Loop - runs continuously at display refresh rate (60-120fps)
   useEffect(() => {
     let animId: number;
 
     const render = () => {
+      // 1. Process hand tracking input from camera feed (when not using mouse simulation)
+      if (!isMouseDownRef.current) {
+        const tracking =
+          handTrackingRef && handTrackingRef.current !== undefined
+            ? handTrackingRef.current
+            : (handDetectionPropRef.current || null);
+        processTrackingInput(tracking);
+      }
+
       const canvas = canvasRef.current;
       const pCanvas = particleCanvasRef.current;
-      if (!canvas || !pCanvas) return;
+      if (!canvas || !pCanvas) {
+        animId = requestAnimationFrame(render);
+        return;
+      }
 
       const ctx = canvas.getContext('2d');
       const pCtx = pCanvas.getContext('2d');
-      if (!ctx || !pCtx) return;
+      if (!ctx || !pCtx) {
+        animId = requestAnimationFrame(render);
+        return;
+      }
 
       ctx.clearRect(0, 0, canvas.width, canvas.height);
       pCtx.clearRect(0, 0, pCanvas.width, pCanvas.height);
 
       // Render strokes grouped by layer order
       const strokesByLayer = new Map<string, Stroke[]>();
-      for (const s of strokes) {
+      for (const s of strokesRef.current) {
         const lid = s.layerId || 'layer-neon-fx';
         if (!strokesByLayer.has(lid)) {
           strokesByLayer.set(lid, []);
@@ -384,7 +432,7 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
       }
 
       // Draw layers from bottom to top
-      for (const layer of layers) {
+      for (const layer of layersRef.current) {
         if (!layer.visible) continue;
 
         ctx.save();
@@ -396,8 +444,14 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
         }
 
         // Draw in-progress stroke on the active layer
-        if (layer.id === activeLayerId && currentStrokeRef.current.length > 1) {
-          drawStroke(ctx, currentStrokeRef.current, brushColor, brushSize, brushType);
+        if (layer.id === activeLayerIdRef.current && currentStrokeRef.current.length > 1) {
+          drawStroke(
+            ctx,
+            currentStrokeRef.current,
+            brushColorRef.current,
+            brushSizeRef.current,
+            brushTypeRef.current
+          );
         }
 
         ctx.restore();
@@ -416,7 +470,7 @@ export const AirCanvas: React.FC<AirCanvasProps> = ({
 
     animId = requestAnimationFrame(render);
     return () => cancelAnimationFrame(animId);
-  }, [strokes, layers, activeLayerId, brushColor, brushSize, brushType, toolMode, handDetection, isPaused]);
+  }, [finishActiveStroke, performErase, pushUndoState]);
 
   // Render individual stroke with specific brush aesthetics
   const drawStroke = (

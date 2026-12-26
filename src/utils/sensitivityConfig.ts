@@ -1,20 +1,24 @@
-import { HandLandmark, HandGesture, HandDetectionResult } from '../types/airdraw';
+import { HandLandmark, HandGesture, HandDetectionResult, DrawingTriggerMode } from '../types/airdraw';
 import { getLandmarkDistance } from './gestureRecognition';
 
 export interface TrackingSettings {
   sensitivity: number; // 0.2 (strict) to 1.0 (loose/forgiving), default 0.6
   smoothing: number; // 0.1 (raw/instant) to 1.0 (ultra-silky), default 0.75
+  triggerMode: DrawingTriggerMode; // 'continuous' | 'pinch' | 'depth'
   depthTrigger: boolean; // push-to-write depth trigger
   depthThreshold: number; // z-depth for pen down
   minMoveDistance: number; // minimum distance in px to append point
+  pinchThreshold: number; // distance between index tip and thumb tip for pinch (default 0.055)
 }
 
 export const DEFAULT_TRACKING_SETTINGS: TrackingSettings = {
-  sensitivity: 0.6,
-  smoothing: 0.75,
+  sensitivity: 0.65,
+  smoothing: 0.55,
+  triggerMode: 'continuous',
   depthTrigger: false,
   depthThreshold: -0.05,
-  minMoveDistance: 3,
+  minMoveDistance: 2.5,
+  pinchThreshold: 0.065,
 };
 
 /**
@@ -91,50 +95,69 @@ export function detectFingersWithSensitivity(
 export function classifyGestureSensitively(
   landmarks: HandLandmark[],
   settings: TrackingSettings = DEFAULT_TRACKING_SETTINGS
-): { gesture: HandGesture; isPenDown: boolean } {
+): { gesture: HandGesture; isPenDown: boolean; isPinching: boolean; pinchDistance: number } {
   if (!landmarks || landmarks.length < 21) {
-    return { gesture: 'NONE', isPenDown: false };
+    return { gesture: 'NONE', isPenDown: false, isPinching: false, pinchDistance: 1 };
   }
 
   const fingers = detectFingersWithSensitivity(landmarks, settings.sensitivity);
   const thumbTip = landmarks[4];
   const indexTip = landmarks[8];
 
-  // Check Depth / Push-to-Write if enabled
-  // Landmark z is negative when closer to the camera
-  let isPenDown = true;
-  if (settings.depthTrigger && indexTip.z !== undefined) {
-    // If fingertip is pushed forward beyond threshold
-    isPenDown = indexTip.z < settings.depthThreshold;
-  }
+  // Calculate pinch distance between index tip (8) and thumb tip (4)
+  const pinchDistance = getLandmarkDistance(indexTip, thumbTip);
+  const pinchThreshold = settings.pinchThreshold ?? 0.055;
+  const isPinching = pinchDistance < pinchThreshold;
 
   // 1. FIST ERASER (All primary fingers folded)
   if (!fingers.index && !fingers.middle && !fingers.ring && !fingers.pinky) {
     if (fingers.thumb && thumbTip.y < landmarks[2].y) {
-      return { gesture: 'THUMBS_UP', isPenDown: false };
+      return { gesture: 'THUMBS_UP', isPenDown: false, isPinching: false, pinchDistance };
     }
-    return { gesture: 'FIST_ERASE', isPenDown: false };
+    return { gesture: 'FIST_ERASE', isPenDown: false, isPinching: false, pinchDistance };
   }
 
   // 2. OPEN PALM (All 4-5 fingers extended) -> Sleep / Stop trigger
   if (fingers.index && fingers.middle && fingers.ring && fingers.pinky) {
-    return { gesture: 'OPEN_PALM', isPenDown: false };
+    return { gesture: 'OPEN_PALM', isPenDown: false, isPinching: false, pinchDistance };
   }
 
   // 3. PEACE SIGN (Index + Middle extended alone) -> Hover / Select
   if (fingers.index && fingers.middle && !fingers.ring && !fingers.pinky) {
-    return { gesture: 'SELECT', isPenDown: false };
+    return { gesture: 'SELECT', isPenDown: false, isPinching, pinchDistance };
   }
 
-  // 4. DRAW (Index finger extended alone)
+  // Determine pen down state based on user's active triggerMode:
+  let isPenDown = true;
+  const mode = settings.triggerMode ?? (settings.depthTrigger ? 'depth' : 'continuous');
+
+  if (mode === 'pinch') {
+    // Pinch-to-Ink: touching index & thumb inks, separating lifts pen!
+    isPenDown = isPinching;
+  } else if (mode === 'depth' || settings.depthTrigger) {
+    // Depth mode: push forward past threshold inks, pulling back lifts pen!
+    if (indexTip.z !== undefined) {
+      isPenDown = indexTip.z < settings.depthThreshold;
+    }
+  } else {
+    // Continuous mode: index extended inks
+    isPenDown = fingers.index && !fingers.middle && !fingers.ring && !fingers.pinky;
+  }
+
+  // 4. DRAW (Index finger extended or in pinch pose)
   if (fingers.index && !fingers.middle && !fingers.ring && !fingers.pinky) {
-    return { gesture: 'DRAW', isPenDown };
+    return { gesture: 'DRAW', isPenDown, isPinching, pinchDistance };
+  }
+
+  // In pinch mode, allow drawing if index & thumb are pinched even if index is slightly curled
+  if (mode === 'pinch' && isPinching && !fingers.ring && !fingers.pinky) {
+    return { gesture: 'DRAW', isPenDown: true, isPinching: true, pinchDistance };
   }
 
   // Default fallback if index is extended
   if (fingers.index && !fingers.ring && !fingers.pinky) {
-    return { gesture: 'DRAW', isPenDown };
+    return { gesture: 'DRAW', isPenDown, isPinching, pinchDistance };
   }
 
-  return { gesture: 'NONE', isPenDown: false };
+  return { gesture: 'NONE', isPenDown: false, isPinching, pinchDistance };
 }

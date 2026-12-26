@@ -17,6 +17,8 @@ export type BrushType =
 
 export type ToolMode = 'draw' | 'eraser' | 'select' | 'laser';
 
+export type DrawingTriggerMode = 'continuous' | 'pinch' | 'depth';
+
 export type BackdropMode = 'webcam' | 'hologram' | 'dark' | 'whiteboard' | 'grid';
 
 export interface DrawingLayer {

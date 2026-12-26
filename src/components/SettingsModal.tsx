@@ -48,26 +48,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     if (preset === 'handwriting') {
       onUpdateSettings({
         sensitivity: 0.65,
-        smoothing: 0.40,
-        depthTrigger: true,
+        smoothing: 0.45,
+        triggerMode: 'pinch',
+        depthTrigger: false,
         depthThreshold: -0.04,
         minMoveDistance: 2,
+        pinchThreshold: 0.055,
       });
     } else if (preset === 'fluid') {
       onUpdateSettings({
         sensitivity: 0.60,
         smoothing: 0.75,
+        triggerMode: 'continuous',
         depthTrigger: false,
         depthThreshold: -0.05,
         minMoveDistance: 3,
+        pinchThreshold: 0.055,
       });
     } else if (preset === 'responsive') {
       onUpdateSettings({
         sensitivity: 0.80,
         smoothing: 0.20,
+        triggerMode: 'continuous',
         depthTrigger: false,
         depthThreshold: -0.05,
         minMoveDistance: 1,
+        pinchThreshold: 0.055,
       });
     }
   };
@@ -264,40 +270,90 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        {/* FINGER WRITING ASSIST: AIR-TAP DEPTH (PUSH-TO-WRITE) */}
+        {/* DRAWING TRIGGER MODE SELECTOR */}
         <div className="bg-slate-950/60 p-4 rounded-2xl border border-cyan-500/30 flex flex-col gap-3">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-mono font-bold text-white uppercase tracking-wider">
-                  Air-Tap Depth (Push-to-Write)
-                </span>
-                <span className="px-1.5 py-0.5 rounded text-[9px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
-                  HANDWRITING FIX
-                </span>
-              </div>
-              <p className="text-[11px] text-slate-400 mt-0.5">
-                Push your fingertip slightly toward the screen to write ink. Pull back to lift pen between letters without connecting lines!
-              </p>
+          <div>
+            <div className="flex items-center justify-between">
+              <span className="text-xs font-mono font-bold text-white uppercase tracking-wider flex items-center gap-2">
+                <span>Drawing &amp; Pen-Lift Trigger Mode</span>
+              </span>
+              <span className="px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-cyan-500/20 text-cyan-300 border border-cyan-500/30">
+                LINE-JUMP FIX
+              </span>
             </div>
+            <p className="text-[11px] text-slate-400 mt-1">
+              Choose how to lift the pen between letters, words, and lines to prevent accidental connecting lines.
+            </p>
+          </div>
 
+          <div className="grid grid-cols-3 gap-2">
             <button
-              onClick={() => onUpdateSettings({ ...settings, depthTrigger: !settings.depthTrigger })}
-              className={`px-3 py-1.5 rounded-xl font-mono text-xs font-bold transition-all border ${
-                settings.depthTrigger
-                  ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-md shadow-emerald-500/20'
-                  : 'bg-slate-800 text-slate-400 border-slate-700 hover:text-white'
+              onClick={() => onUpdateSettings({ ...settings, triggerMode: 'pinch', depthTrigger: false })}
+              className={`p-2.5 rounded-xl border text-left transition-all flex flex-col gap-1 ${
+                (settings.triggerMode ?? 'pinch') === 'pinch'
+                  ? 'bg-amber-500/20 border-amber-400 text-white shadow-md shadow-amber-500/10'
+                  : 'bg-slate-800/40 border-slate-700/60 text-slate-400 hover:text-white'
               }`}
             >
-              {settings.depthTrigger ? 'ENABLED' : 'DISABLED'}
+              <span className="text-xs font-bold font-mono text-amber-300">👌 Pinch-to-Ink</span>
+              <span className="text-[10px] leading-tight text-slate-300">Touch thumb &amp; index to write; release to lift pen.</span>
+            </button>
+
+            <button
+              onClick={() => onUpdateSettings({ ...settings, triggerMode: 'continuous', depthTrigger: false })}
+              className={`p-2.5 rounded-xl border text-left transition-all flex flex-col gap-1 ${
+                settings.triggerMode === 'continuous'
+                  ? 'bg-cyan-500/20 border-cyan-400 text-white shadow-md shadow-cyan-500/10'
+                  : 'bg-slate-800/40 border-slate-700/60 text-slate-400 hover:text-white'
+              }`}
+            >
+              <span className="text-xs font-bold font-mono text-cyan-300">☝️ Point Continuous</span>
+              <span className="text-[10px] leading-tight text-slate-300">Draws while pointing index. Auto-breaks on fast line sweeps.</span>
+            </button>
+
+            <button
+              onClick={() => onUpdateSettings({ ...settings, triggerMode: 'depth', depthTrigger: true })}
+              className={`p-2.5 rounded-xl border text-left transition-all flex flex-col gap-1 ${
+                settings.triggerMode === 'depth' || settings.depthTrigger
+                  ? 'bg-emerald-500/20 border-emerald-400 text-white shadow-md shadow-emerald-500/10'
+                  : 'bg-slate-800/40 border-slate-700/60 text-slate-400 hover:text-white'
+              }`}
+            >
+              <span className="text-xs font-bold font-mono text-emerald-300">👉 Air-Tap Depth</span>
+              <span className="text-[10px] leading-tight text-slate-300">Push forward to write ink; pull back to lift pen.</span>
             </button>
           </div>
 
-          {settings.depthTrigger && (
-            <div className="pt-2 border-t border-slate-800/80 flex flex-col gap-2">
+          {/* Conditional Sub-Sliders */}
+          {(settings.triggerMode ?? 'pinch') === 'pinch' && (
+            <div className="pt-2 border-t border-slate-800/80 flex flex-col gap-1.5">
+              <div className="flex items-center justify-between text-xs font-mono">
+                <span className="text-slate-300">Pinch Finger Contact Threshold:</span>
+                <span className="text-amber-400 font-bold">{(settings.pinchThreshold ?? 0.055).toFixed(3)}</span>
+              </div>
+              <input
+                type="range"
+                min="0.03"
+                max="0.09"
+                step="0.005"
+                value={settings.pinchThreshold ?? 0.055}
+                onChange={(e) =>
+                  onUpdateSettings({ ...settings, pinchThreshold: parseFloat(e.target.value) })
+                }
+                className="w-full h-1.5 bg-slate-800 rounded appearance-none cursor-pointer accent-amber-400"
+              />
+              <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
+                <span>Firm contact (touch tightly)</span>
+                <span>Light contact (touch lightly)</span>
+              </div>
+            </div>
+          )}
+
+          {(settings.triggerMode === 'depth' || settings.depthTrigger) && (
+            <div className="pt-2 border-t border-slate-800/80 flex flex-col gap-1.5">
               <div className="flex items-center justify-between text-xs font-mono">
                 <span className="text-slate-300">Push Depth Threshold:</span>
-                <span className="text-cyan-400 font-bold">{settings.depthThreshold.toFixed(2)}</span>
+                <span className="text-emerald-400 font-bold">{settings.depthThreshold.toFixed(2)}</span>
               </div>
               <input
                 type="range"
@@ -308,7 +364,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 onChange={(e) =>
                   onUpdateSettings({ ...settings, depthThreshold: parseFloat(e.target.value) })
                 }
-                className="w-full h-1.5 bg-slate-800 rounded appearance-none cursor-pointer accent-cyan-400"
+                className="w-full h-1.5 bg-slate-800 rounded appearance-none cursor-pointer accent-emerald-400"
               />
               <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono">
                 <span>Requires deeper push</span>

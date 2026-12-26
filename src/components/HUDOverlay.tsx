@@ -58,11 +58,21 @@ export const HUDOverlay: React.FC<HUDOverlayProps> = ({
       };
     }
 
+    const isPenDown = handDetection?.isPenDown !== false;
+
     switch (gesture) {
       case 'DRAW':
+        if (!isPenDown) {
+          return {
+            title: 'PEN LIFTED (HOVER)',
+            sub: 'Move freely between words & lines without inking',
+            color: 'text-sky-300 border-sky-500/50 bg-sky-950/60 shadow-sky-500/20',
+            dot: 'bg-sky-400',
+          };
+        }
         return {
-          title: 'AIR DRAW',
-          sub: 'Index Finger Pointing',
+          title: 'AIR DRAW (INKING)',
+          sub: 'Drawing ink on active layer',
           color: 'text-emerald-400 border-emerald-500/50 bg-emerald-950/60 shadow-emerald-500/20',
           dot: 'bg-emerald-400',
         };

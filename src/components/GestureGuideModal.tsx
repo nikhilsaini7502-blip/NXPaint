@@ -11,11 +11,18 @@ export const GestureGuideModal: React.FC<GestureGuideModalProps> = ({ isOpen, on
 
   const GESTURE_ITEMS = [
     {
+      emoji: '👌',
+      name: 'Pinch-to-Ink (Writing Fix)',
+      badge: 'RECOMMENDED',
+      badgeColor: 'bg-amber-500/20 text-amber-300 border-amber-500/40',
+      description: 'Touch your index finger and thumb together to write ink. Separate them slightly to lift the pen—slide freely to the next letter or line without accidental lines!',
+    },
+    {
       emoji: '☝️',
       name: 'Air Draw (Pointing)',
       badge: 'DRAW MODE',
       badgeColor: 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40',
-      description: 'Extend your index finger upwards while curling your other fingers. Move your hand to draw neon strokes in the air in real-time.',
+      description: 'Extend your index finger upwards while curling your other fingers. Move your hand to draw continuous neon strokes in the air in real-time.',
     },
     {
       emoji: '✊',
@@ -44,13 +51,6 @@ export const GestureGuideModal: React.FC<GestureGuideModalProps> = ({ isOpen, on
       badge: 'SELECT & HOVER',
       badgeColor: 'bg-purple-500/20 text-purple-300 border-purple-500/40',
       description: 'Raise your index and middle fingers together. Move your hand across the screen to hover without leaving any marks.',
-    },
-    {
-      emoji: '⭕',
-      name: 'Smart Shape Snap',
-      badge: 'AUTO-GEOMETRY',
-      badgeColor: 'bg-indigo-500/20 text-indigo-300 border-indigo-500/40',
-      description: 'Turn on SMART SHAPES on the toolbar. Draw a rough circle or rectangle in mid-air, and the app instantly snaps it to mathematical perfection with an audio chime.',
     },
   ];
 
@@ -108,12 +108,12 @@ export const GestureGuideModal: React.FC<GestureGuideModalProps> = ({ isOpen, on
             <div className="font-mono font-bold text-cyan-400 flex items-center gap-1.5 uppercase text-xs">
               <Sparkles className="w-4 h-4" /> Pro-Tips for Maximum Tracking Accuracy
             </div>
-            <ul className="space-y-1 text-slate-300 text-xs list-disc list-inside">
-              <li><b>Writing Words & Letters:</b> In Settings (⚙️), enable <i>Handwriting Preset</i> or <i>Air-Tap Depth</i> to write when pushed forward and lift pen when pulled back—preventing connecting lines between letters!</li>
-              <li><b>Two-Finger Hover:</b> Spread index & middle (✌️ Peace Sign) to travel across the canvas without leaving ink marks.</li>
-              <li>Keep your hand approximately 1.5 to 3 feet (45 to 90 cm) away from your webcam with good lighting.</li>
-              <li>Toggle between <b>Webcam Live</b>, <b>Hologram Cyberpunk</b>, or <b>Dark Studio</b> modes using the backdrop buttons.</li>
-              <li>If you don&apos;t have a webcam handy, click <b>SIMULATOR ACTIVE</b> at top-left to test effortlessly with your mouse or trackpad.</li>
+            <ul className="space-y-1.5 text-slate-300 text-xs list-disc list-inside">
+              <li><b>Writing Words &amp; Next Line:</b> Click <b>👌 Pinch-to-Ink</b> on the toolbar! Touch thumb and index to write; separate to glide freely to the next letter or line with zero accidental connecting lines.</li>
+              <li><b>Zero-Offset Marker:</b> Marker reticle is mathematically mapped 1:1 to your camera feed using viewport scale correction so it locks onto your fingertip precisely.</li>
+              <li><b>Two-Finger Hover:</b> Raise index &amp; middle (✌️ Peace Sign) to navigate without leaving ink marks.</li>
+              <li><b>Sleep Mode:</b> Spread 🖐️ Open Palm to pause. Moving your hand won&apos;t draw or erase. Show ☝️ Point or 👍 Thumbs Up to wake!</li>
+              <li><b>Deploying on Render:</b> Render build command is <code className="text-cyan-300 bg-slate-900 px-1 py-0.5 rounded">npm run build</code> and start command is <code className="text-cyan-300 bg-slate-900 px-1 py-0.5 rounded">npm start</code>. Self-healing auto-build is built-in!</li>
             </ul>
           </div>
         </div>

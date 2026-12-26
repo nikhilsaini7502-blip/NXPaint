@@ -19,6 +19,7 @@ import {
   Monitor
 } from 'lucide-react';
 import { sound } from '../utils/audioFeedback';
+import { TrackingSettings } from '../utils/sensitivityConfig';
 
 interface AirToolbarProps {
   brushType: BrushType;
@@ -45,6 +46,8 @@ interface AirToolbarProps {
   onToggleLayers?: () => void;
   isLayerPanelOpen?: boolean;
   layerCount?: number;
+  trackingSettings?: TrackingSettings;
+  onUpdateTrackingSettings?: (s: TrackingSettings) => void;
 }
 
 const COLOR_PALETTE = [
@@ -92,11 +95,13 @@ export const AirToolbar: React.FC<AirToolbarProps> = ({
   onToggleLayers,
   isLayerPanelOpen,
   layerCount,
+  trackingSettings,
+  onUpdateTrackingSettings,
 }) => {
   return (
     <div className="absolute bottom-4 left-1/2 -translate-x-1/2 z-40 w-full max-w-5xl px-3 pointer-events-auto">
       <div className="flex flex-col gap-2 p-2.5 rounded-2xl backdrop-blur-2xl bg-slate-950/85 border border-cyan-500/30 shadow-[0_10px_35px_rgba(0,0,0,0.8),0_0_20px_rgba(0,240,255,0.15)]">
-        {/* UPPER ROW: Mode Toggles, Colors, Brush Presets, AI Button */}
+        {/* UPPER ROW: Mode Toggles, Trigger Modes, Colors, Brush Presets, AI Button */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-cyan-500/20 pb-2">
           {/* DRAW / ERASE PRIMARY MODES */}
           <div className="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-cyan-500/20">
@@ -127,6 +132,55 @@ export const AirToolbar: React.FC<AirToolbarProps> = ({
             >
               <Eraser className="w-3.5 h-3.5" />
               <span>ERASER</span>
+            </button>
+          </div>
+
+          {/* DRAWING TRIGGER SELECTOR (Pinch-to-Ink vs Continuous vs Air-Tap) */}
+          <div className="flex items-center gap-1 bg-slate-900/80 p-1 rounded-xl border border-cyan-500/20 text-xs font-mono">
+            <button
+              onClick={() => {
+                if (trackingSettings && onUpdateTrackingSettings) {
+                  onUpdateTrackingSettings({ ...trackingSettings, triggerMode: 'pinch', depthTrigger: false });
+                }
+              }}
+              className={`px-2 py-1 rounded-lg transition-all ${
+                (trackingSettings?.triggerMode ?? 'pinch') === 'pinch'
+                  ? 'bg-amber-500/30 text-amber-300 border border-amber-400 font-bold shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="Pinch index & thumb to ink; separate to lift pen & move without drawing lines!"
+            >
+              👌 Pinch-to-Ink
+            </button>
+            <button
+              onClick={() => {
+                if (trackingSettings && onUpdateTrackingSettings) {
+                  onUpdateTrackingSettings({ ...trackingSettings, triggerMode: 'continuous', depthTrigger: false });
+                }
+              }}
+              className={`px-2 py-1 rounded-lg transition-all ${
+                trackingSettings?.triggerMode === 'continuous'
+                  ? 'bg-cyan-500/30 text-cyan-300 border border-cyan-400 font-bold shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="Point index finger to draw continuously"
+            >
+              ☝️ Point
+            </button>
+            <button
+              onClick={() => {
+                if (trackingSettings && onUpdateTrackingSettings) {
+                  onUpdateTrackingSettings({ ...trackingSettings, triggerMode: 'depth', depthTrigger: true });
+                }
+              }}
+              className={`px-2 py-1 rounded-lg transition-all ${
+                trackingSettings?.triggerMode === 'depth' || trackingSettings?.depthTrigger
+                  ? 'bg-emerald-500/30 text-emerald-300 border border-emerald-400 font-bold shadow-sm'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+              title="Push toward screen to ink; pull back to lift pen"
+            >
+              👉 Air-Tap
             </button>
           </div>
 

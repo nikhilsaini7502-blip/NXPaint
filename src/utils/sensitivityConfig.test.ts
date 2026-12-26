@@ -87,3 +87,28 @@ test('classifyGestureSensitively honors depth push-to-write trigger', () => {
   assert.equal(resPushed.gesture, 'DRAW');
   assert.equal(resPushed.isPenDown, true);
 });
+
+test('classifyGestureSensitively supports pinch-to-ink triggerMode', () => {
+  const pinchSettings = {
+    ...DEFAULT_TRACKING_SETTINGS,
+    triggerMode: 'pinch' as const,
+    pinchThreshold: 0.06,
+  };
+
+  // 1. Separate fingers (thumb at 0.35, 0.6; index at 0.45, 0.3 -> dist > 0.3)
+  const handOpen = createHand();
+  const resOpen = classifyGestureSensitively(handOpen, pinchSettings);
+  assert.equal(resOpen.gesture, 'DRAW');
+  assert.equal(resOpen.isPenDown, false); // Pen is LIFTED
+  assert.equal(resOpen.isPinching, false);
+
+  // 2. Pinched fingers (index and thumb touch: dist < 0.05)
+  const handPinched = createHand({
+    4: { x: 0.45, y: 0.32, z: 0 },
+    8: { x: 0.45, y: 0.30, z: 0 },
+  });
+  const resPinched = classifyGestureSensitively(handPinched, pinchSettings);
+  assert.equal(resPinched.gesture, 'DRAW');
+  assert.equal(resPinched.isPenDown, true); // Pen is INKING!
+  assert.equal(resPinched.isPinching, true);
+});

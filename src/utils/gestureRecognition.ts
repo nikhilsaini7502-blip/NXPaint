@@ -1,5 +1,6 @@
 import { HandLandmark, HandGesture, HandDetectionResult } from '../types/airdraw';
 import { TrackingSettings, classifyGestureSensitively, detectFingersWithSensitivity } from './sensitivityConfig';
+import { mapLandmarkToScreen } from './coordinateMapping';
 
 /**
  * Calculates Euclidean distance between two 3D landmarks
@@ -107,22 +108,34 @@ export function classifyGesture(landmarks: HandLandmark[]): {
 
 /**
  * Parses raw landmarks into an augmented detection result with optional sensitivity settings
+ * and exact screen mapping with CSS object-cover support.
  */
 export function processHandLandmarks(
   landmarks: HandLandmark[],
-  videoWidth: number = 1280,
-  videoHeight: number = 720,
+  targetWidth: number = 1280,
+  targetHeight: number = 720,
   mirror: boolean = true,
-  settings?: TrackingSettings
+  settings?: TrackingSettings,
+  rawVideoWidth?: number,
+  rawVideoHeight?: number
 ): HandDetectionResult {
   let gesture: HandGesture;
   let isPenDown = true;
+  let isPinching = false;
+  let pinchDistance = 1;
   let fingers = detectFingersExtended(landmarks);
+
+  const thumbTip = landmarks[4] || { x: 0, y: 0, z: 0 };
+  const indexTip = landmarks[8] || { x: 0.5, y: 0.5, z: 0 };
+  pinchDistance = getLandmarkDistance(indexTip, thumbTip);
+  isPinching = pinchDistance < (settings?.pinchThreshold ?? 0.055);
 
   if (settings) {
     const classification = classifyGestureSensitively(landmarks, settings);
     gesture = classification.gesture;
     isPenDown = classification.isPenDown;
+    isPinching = classification.isPinching;
+    pinchDistance = classification.pinchDistance;
     fingers = detectFingersWithSensitivity(landmarks, settings.sensitivity);
   } else {
     gesture = classifyGesture(landmarks).gesture;
@@ -131,19 +144,33 @@ export function processHandLandmarks(
   // Cursor is the index fingertip (landmark 8)
   const targetLandmark = landmarks[8] || { x: 0.5, y: 0.5, z: 0 };
 
-  // Mirror x coordinate so moving right on camera moves right on screen
-  const normX = mirror ? 1 - targetLandmark.x : targetLandmark.x;
-  const normY = targetLandmark.y;
+  // If raw video dimensions are available, map using CSS object-cover math to exact screen coordinates
+  let screenCoord: { x: number; y: number };
+  if (rawVideoWidth && rawVideoHeight && targetWidth && targetHeight) {
+    screenCoord = mapLandmarkToScreen({
+      normX: targetLandmark.x,
+      normY: targetLandmark.y,
+      containerWidth: targetWidth,
+      containerHeight: targetHeight,
+      videoWidth: rawVideoWidth,
+      videoHeight: rawVideoHeight,
+      mirror,
+    });
+  } else {
+    const normX = mirror ? 1 - targetLandmark.x : targetLandmark.x;
+    const normY = targetLandmark.y;
+    screenCoord = {
+      x: normX * targetWidth,
+      y: normY * targetHeight,
+    };
+  }
 
   return {
     landmarks,
     gesture,
-    cursorPos: {
-      x: normX * videoWidth,
-      y: normY * videoHeight,
-    },
-    isPinching: false,
-    pinchDistance: 1,
+    cursorPos: screenCoord,
+    isPinching,
+    pinchDistance,
     fingersExtended: fingers,
     isPenDown,
     rawZ: targetLandmark.z,
